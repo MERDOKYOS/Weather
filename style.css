@@ -1,0 +1,305 @@
+* { box-sizing: border-box; }
+
+/* These let the browser animate colors smoothly when the theme changes */
+@property --sky-top    { syntax: "<color>"; inherits: true; initial-value: #8fd3ff; }
+@property --sky-bottom { syntax: "<color>"; inherits: true; initial-value: #eaf8ff; }
+@property --blob1      { syntax: "<color>"; inherits: true; initial-value: #6ec8ff; }
+@property --blob2      { syntax: "<color>"; inherits: true; initial-value: #b8f1ff; }
+@property --blob3      { syntax: "<color>"; inherits: true; initial-value: #9bb8ff; }
+
+/* Default look = glacier */
+body {
+  --sky-top: #8fd3ff;
+  --sky-bottom: #eaf8ff;
+  --blob1: #6ec8ff;
+  --blob2: #b8f1ff;
+  --blob3: #9bb8ff;
+  --text: #0f2a44;
+  --card: rgba(255, 255, 255, 0.32);
+  --card-strong: rgba(255, 255, 255, 0.55);
+  --card-border: rgba(255, 255, 255, 0.6);
+  --accent: #1d6fe8;
+
+  margin: 0;
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom)) fixed;
+  color: var(--text);
+  transition: --sky-top 0.9s, --sky-bottom 0.9s, --blob1 0.9s, --blob2 0.9s, --blob3 0.9s, color 0.6s;
+}
+
+/* ---------- Themes (one per weather type) ---------- */
+body.theme-clear  { --sky-top: #4fb8ff; --sky-bottom: #fff0b8; --blob1: #ffe27a; --blob2: #ffb86b; --blob3: #7fd6ff; --accent: #f08c00; }
+body.theme-partly { --sky-top: #8fd3ff; --sky-bottom: #eaf8ff; --blob1: #6ec8ff; --blob2: #b8f1ff; --blob3: #9bb8ff; }
+body.theme-cloudy { --sky-top: #94a8bd; --sky-bottom: #d9e1e9; --blob1: #c9d6e3; --blob2: #eef3f8; --blob3: #9db0c5; --text: #1b2a3a; --accent: #4b6584; }
+body.theme-fog    { --sky-top: #bcc5ce; --sky-bottom: #eff2f4; --blob1: #ffffff; --blob2: #d7dde2; --blob3: #b9c3cc; --text: #26323d; --accent: #5b6670; }
+body.theme-snow   { --sky-top: #9fc8ec; --sky-bottom: #eef8ff; --blob1: #ffffff; --blob2: #cfe9ff; --blob3: #a6d3f5; --text: #12324d; --accent: #2f7de1; }
+body.theme-rain {
+  --sky-top: #1f3550; --sky-bottom: #50708f;
+  --blob1: #3b78b5; --blob2: #5aa9ff; --blob3: #2c4d73;
+  --text: #eef5fc;
+  --card: rgba(255, 255, 255, 0.12);
+  --card-strong: rgba(255, 255, 255, 0.24);
+  --card-border: rgba(255, 255, 255, 0.22);
+  --accent: #6cb6ff;
+}
+body.theme-storm {
+  --sky-top: #141830; --sky-bottom: #3a2f5c;
+  --blob1: #5b3fa8; --blob2: #2c3e8c; --blob3: #7a4fb5;
+  --text: #f1eefc;
+  --card: rgba(255, 255, 255, 0.11);
+  --card-strong: rgba(255, 255, 255, 0.24);
+  --card-border: rgba(255, 255, 255, 0.2);
+  --accent: #ffcf4a;
+}
+/* Night overrides any theme (it comes later in the file) */
+body.is-night {
+  --sky-top: #050816; --sky-bottom: #24386e;
+  --blob1: #3550b5; --blob2: #6a4fb8; --blob3: #1f9aa8;
+  --text: #eaf0ff;
+  --card: rgba(255, 255, 255, 0.1);
+  --card-strong: rgba(255, 255, 255, 0.22);
+  --card-border: rgba(255, 255, 255, 0.2);
+  --accent: #8fb3ff;
+}
+
+/* ---------- Glacier background layers ---------- */
+/* Soft icy color blobs that slowly drift */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -15%;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 34% at 18% 22%, var(--blob1), transparent 70%),
+    radial-gradient(42% 38% at 82% 28%, var(--blob2), transparent 70%),
+    radial-gradient(50% 44% at 50% 88%, var(--blob3), transparent 70%);
+  filter: blur(30px);
+  opacity: 0.85;
+  animation: aurora 26s ease-in-out infinite alternate;
+}
+/* Faint light streaks, like light on ice */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    linear-gradient(115deg,
+      transparent 0 34%, rgba(255, 255, 255, 0.10) 34% 35.5%,
+      transparent 35.5% 58%, rgba(255, 255, 255, 0.07) 58% 60%,
+      transparent 60% 82%, rgba(255, 255, 255, 0.09) 82% 83%,
+      transparent 83%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 30%);
+}
+
+/* ---------- Weather effects layer ---------- */
+#fx {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+#fx span { position: absolute; display: block; }
+
+#fx .sun-glow {
+  top: -140px; right: -140px; width: 460px; height: 460px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 246, 190, 0.95) 0%, rgba(255, 214, 110, 0.45) 40%, transparent 70%);
+  animation: pulse 7s ease-in-out infinite;
+}
+#fx .sun-rays {
+  top: -340px; right: -340px; width: 860px; height: 860px; border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.3) 0 5deg, transparent 5deg 15deg);
+  -webkit-mask-image: radial-gradient(circle, #000 8%, transparent 62%);
+          mask-image: radial-gradient(circle, #000 8%, transparent 62%);
+  animation: spin 90s linear infinite;
+}
+#fx .moon-glow {
+  top: -60px; right: -40px; width: 300px; height: 300px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 230, 0.5), transparent 65%);
+}
+#fx .star {
+  background: #fff; border-radius: 50%;
+  animation: twinkle ease-in-out infinite;
+}
+#fx .cloud {
+  left: 0;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 50%;
+  filter: blur(22px);
+  animation: drift linear infinite;
+}
+.is-night #fx .cloud { background: rgba(150, 170, 255, 0.22); }
+#fx .fogband {
+  left: -20vw; width: 140vw; height: 140px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  filter: blur(20px);
+  animation: fogmove ease-in-out infinite alternate;
+}
+#fx .drop {
+  top: -80px; width: 2px; border-radius: 2px;
+  background: linear-gradient(to bottom, transparent, rgba(200, 230, 255, 0.95));
+  animation: fall linear infinite;
+}
+#fx .flake {
+  top: -10px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 5px rgba(110, 160, 215, 0.9);
+  animation: snowfall linear infinite;
+}
+#fx .flash {
+  inset: 0; background: rgba(255, 255, 255, 0.7); opacity: 0;
+  animation: flash 7s infinite;
+}
+
+/* ---------- Layout ---------- */
+.app {
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+h1 { text-align: center; letter-spacing: 0.5px; }
+
+/* ---------- Glass cards ---------- */
+.glass {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 22px;
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+          backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 34px rgba(8, 30, 60, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: background-color 0.6s, border-color 0.6s;
+}
+
+form { display: flex; gap: 8px; }
+input {
+  flex: 1;
+  padding: 13px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  font-size: 1rem;
+  background: var(--card-strong);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(10px);
+          backdrop-filter: blur(10px);
+}
+input::placeholder { color: var(--text); opacity: 0.6; }
+input:focus { outline: 2px solid var(--accent); }
+form button {
+  padding: 13px 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+form button:hover { filter: brightness(1.08); }
+
+#message { min-height: 1.5em; text-align: center; font-weight: 600; }
+
+/* ---------- Main card ---------- */
+.main-card { padding: 22px; margin-top: 16px; text-align: center; }
+.main-card h2 { margin: 0; }
+.when { margin: 2px 0 0; opacity: 0.8; }
+.temp { font-size: 3.4rem; font-weight: 700; margin: 2px 0; }
+.condition { margin: 0; font-size: 1.1rem; }
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 18px;
+  text-align: left;
+}
+.detail { background: var(--card); border-radius: 14px; padding: 10px 14px; }
+.detail span { display: block; font-size: 0.78rem; opacity: 0.75; }
+
+/* ---------- Icons ---------- */
+.wx-icon {
+  width: 100%; height: 100%; display: block; overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.25));
+}
+.icon-big { width: 130px; height: 130px; margin: 6px auto; animation: float 5s ease-in-out infinite; }
+.spin { transform-box: fill-box; transform-origin: center; animation: spin 30s linear infinite; }
+
+/* ---------- Hourly strip ---------- */
+.hourly-card { margin-top: 16px; padding: 14px 0 8px; }
+.hourly-card h3 { margin: 0 18px 8px; font-size: 0.95rem; opacity: 0.85; }
+.hourly {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 16px 10px;
+  scrollbar-width: thin;
+}
+.hour {
+  flex: 0 0 66px;
+  text-align: center;
+  padding: 10px 4px;
+  border-radius: 16px;
+  background: var(--card);
+  font-size: 0.85rem;
+}
+.hour .icon { width: 34px; height: 34px; margin: 6px auto; }
+.hour small { display: block; opacity: 0.75; }
+
+/* ---------- 5-day cards ---------- */
+.forecast {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.day {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  border-radius: 18px;
+  padding: 12px 6px;
+  text-align: center;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
+  transition: transform 0.2s, background-color 0.3s, box-shadow 0.3s;
+}
+.day:hover { transform: translateY(-3px); background: var(--card-strong); }
+.day.active {
+  background: var(--card-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--accent);
+}
+.day .icon { width: 44px; height: 44px; margin: 6px auto; }
+.day:focus-visible { outline: 2px solid var(--accent); }
+
+.hidden { display: none; }
+.fade { animation: fadeUp 0.45s ease both; }
+
+/* ---------- Animations ---------- */
+@keyframes aurora { from { transform: translate3d(-3%, -2%, 0) scale(1); } to { transform: translate3d(3%, 3%, 0) scale(1.12); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes twinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
+@keyframes drift { from { transform: translate3d(-130%, 0, 0); } to { transform: translate3d(calc(100vw + 30%), 0, 0); } }
+@keyframes fogmove { from { transform: translateX(-8vw); } to { transform: translateX(8vw); } }
+@keyframes fall { from { transform: translate3d(0, -10vh, 0) rotate(12deg); } to { transform: translate3d(-15vh, 115vh, 0) rotate(12deg); } }
+@keyframes snowfall { from { transform: translate3d(0, -5vh, 0); } to { transform: translate3d(var(--drift), 110vh, 0); } }
+@keyframes flash {
+  0%, 92%, 100% { opacity: 0; }
+  93% { opacity: 0.8; }
+  94% { opacity: 0; }
+  95% { opacity: 0.6; }
+  97% { opacity: 0; }
+}
+
+/* Respect people who turn animations off on their device */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

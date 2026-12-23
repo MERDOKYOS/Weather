@@ -1,0 +1,444 @@
+const form = document.getElementById("search-form");
+const input = document.getElementById("city-input");
+const message = document.getElementById("message");
+const currentEl = document.getElementById("current");
+const hourlyEl = document.getElementById("hourly");
+const forecastEl = document.getElementById("forecast");
+const fx = document.getElementById("fx");
+
+// Everything the page needs to remember
+const state = { place: null, data: null, selected: 0 };
+
+const weatherCodes = {
+  0: "Clear sky",
+  1: "Mainly clear",
+  2: "Partly cloudy",
+  3: "Overcast",
+  45: "Fog",
+  48: "Fog",
+  51: "Light drizzle",
+  53: "Drizzle",
+  55: "Heavy drizzle",
+  56: "Freezing drizzle",
+  57: "Freezing drizzle",
+  61: "Light rain",
+  63: "Rain",
+  65: "Heavy rain",
+  66: "Freezing rain",
+  67: "Freezing rain",
+  71: "Light snow",
+  73: "Snow",
+  75: "Heavy snow",
+  77: "Snow grains",
+  80: "Rain showers",
+  81: "Rain showers",
+  82: "Violent showers",
+  85: "Snow showers",
+  86: "Heavy snow showers",
+  95: "Thunderstorm",
+  96: "Thunderstorm with hail",
+  99: "Thunderstorm with hail",
+};
+
+function describe(code) {
+  return weatherCodes[code] || "Unknown";
+}
+
+// Weather code (+ day or night) -> theme, icon, and animation type
+function getTheme(code, isDay = true) {
+  if (code === 0 || code === 1) {
+    return {
+      theme: "clear",
+      icon: isDay ? "sun" : "moon",
+      effect: isDay ? "sun" : "stars",
+    };
+  }
+  if (code === 2) {
+    return {
+      theme: "partly",
+      icon: isDay ? "partly-day" : "partly-night",
+      effect: "clouds",
+    };
+  }
+  if (code === 3) return { theme: "cloudy", icon: "cloud", effect: "clouds" };
+  if (code === 45 || code === 48)
+    return { theme: "fog", icon: "fog", effect: "fog" };
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    return { theme: "rain", icon: "rain", effect: "rain" };
+  }
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return { theme: "snow", icon: "snow", effect: "snow" };
+  }
+  if (code >= 95) return { theme: "storm", icon: "storm", effect: "storm" };
+  return {
+    theme: "partly",
+    icon: isDay ? "partly-day" : "partly-night",
+    effect: "clouds",
+  };
+}
+
+/* ---------- SVG icons ---------- */
+
+const CLOUD_PATH =
+  "M20 44h26a10 10 0 0 0 1.5-19.9A14 14 0 0 0 20.6 27 8.5 8.5 0 0 0 20 44z";
+let iconCounter = 0;
+
+function cloud(fill, transform) {
+  return `<path d="${CLOUD_PATH}" fill="${fill}" transform="${transform || ""}"/>`;
+}
+
+function iconSvg(kind) {
+  const id = `moon${iconCounter++}`; // each moon needs its own mask id
+
+  const moon = `
+    <defs>
+      <mask id="${id}">
+        <rect width="64" height="64" fill="#fff"/>
+        <circle cx="40" cy="24" r="13" fill="#000"/>
+      </mask>
+    </defs>
+    <circle cx="30" cy="32" r="17" fill="#F4F1C9" mask="url(#${id})"/>`;
+
+  let body = "";
+  switch (kind) {
+    case "sun":
+      body = `<g class="spin"><path d="M49 32h7M44 44l5 5M32 49v7M20 44l-5 5M15 32H8M20 20l-5-5M32 15V8M44 20l5-5" stroke="#FFC83D" stroke-width="3" stroke-linecap="round" fill="none"/></g>
+              <circle cx="32" cy="32" r="11" fill="#FFC83D"/>`;
+      break;
+    case "moon":
+      body = moon;
+      break;
+    case "partly-day":
+      body = `<circle cx="24" cy="24" r="9" fill="#FFC83D"/>
+              <path d="M24 11V7M11 24H7M15 15l-3-3M33 15l3-3M15 33l-3 3" stroke="#FFC83D" stroke-width="3" stroke-linecap="round" fill="none"/>
+              ${cloud("#FFFFFF", "translate(6 8)")}`;
+      break;
+    case "partly-night":
+      body = `<g transform="translate(-8 -8) scale(.85)">${moon}</g>
+              ${cloud("#E4EAF5", "translate(6 8)")}`;
+      break;
+    case "cloud":
+      body = `${cloud("#B8C6D6", "translate(-8 -4)")}${cloud("#F2F6FA", "translate(2 4)")}`;
+      break;
+    case "rain":
+      body = `${cloud("#9FB4CA", "translate(0 -4)")}
+              <path d="M23 48l-3 8M33 48l-3 8M43 48l-3 8" stroke="#4DA3FF" stroke-width="3" stroke-linecap="round" fill="none"/>`;
+      break;
+    case "snow":
+      body = `${cloud("#C9DBEE", "translate(0 -4)")}
+              <circle cx="23" cy="50" r="2.6" fill="#fff"/><circle cx="32" cy="56" r="2.6" fill="#fff"/><circle cx="41" cy="50" r="2.6" fill="#fff"/>`;
+      break;
+    case "storm":
+      body = `${cloud("#6B7A8F", "translate(0 -4)")}
+              <polygon points="35,36 26,50 32,50 29,62 41,45 35,45 40,36" fill="#FFC83D"/>`;
+      break;
+    case "fog":
+      body = `${cloud("#DDE4EB", "translate(0 -6)")}
+              <path d="M14 44h36M20 51h30M14 58h24" stroke="#A9B7C6" stroke-width="3" stroke-linecap="round" fill="none"/>`;
+      break;
+  }
+  return `<svg class="wx-icon" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
+}
+
+/* ---------- Background animations ---------- */
+
+let currentFx = "";
+const rand = (min, max) => Math.random() * (max - min) + min;
+
+function particle(className, style) {
+  const el = document.createElement("span");
+  el.className = className;
+  el.style.cssText = style || "";
+  fx.appendChild(el);
+}
+
+function addRain(scale) {
+  for (let i = 0; i < 70 * scale; i++) {
+    particle(
+      "drop",
+      `left:${rand(0, 120)}%;height:${rand(40, 70)}px;opacity:${rand(0.3, 0.7)};` +
+        `animation-duration:${rand(0.6, 1.1)}s;animation-delay:${rand(-1.5, 0)}s`,
+    );
+  }
+}
+
+function addStars(scale, count) {
+  for (let i = 0; i < count * scale; i++) {
+    const s = rand(1, 3);
+    particle(
+      "star",
+      `left:${rand(0, 100)}%;top:${rand(0, 70)}%;width:${s}px;height:${s}px;` +
+        `animation-duration:${rand(2, 5)}s;animation-delay:${rand(-5, 0)}s`,
+    );
+  }
+}
+
+function setEffect(type, isDay) {
+  const key = type + (isDay ? "-day" : "-night");
+  if (key === currentFx) return; // already showing it, avoid restarting
+  currentFx = key;
+  fx.innerHTML = "";
+
+  const scale = window.innerWidth < 600 ? 0.6 : 1; // fewer particles on phones
+
+  switch (type) {
+    case "sun":
+      particle("sun-rays");
+      particle("sun-glow");
+      break;
+    case "stars":
+      particle("moon-glow");
+      addStars(scale, 70);
+      break;
+    case "clouds":
+      if (!isDay) addStars(scale, 30);
+      for (let i = 0; i < 5; i++) {
+        particle(
+          "cloud",
+          `top:${rand(2, 55)}%;width:${rand(220, 420)}px;height:${rand(70, 130)}px;` +
+            `opacity:${rand(0.35, 0.7)};animation-duration:${rand(50, 90)}s;animation-delay:${rand(-90, 0)}s`,
+        );
+      }
+      break;
+    case "fog":
+      for (let i = 0; i < 3; i++) {
+        particle(
+          "fogband",
+          `top:${18 + i * 24}%;animation-duration:${rand(30, 50)}s;animation-delay:${-i * 10}s`,
+        );
+      }
+      break;
+    case "rain":
+      addRain(scale);
+      break;
+    case "snow":
+      for (let i = 0; i < 60 * scale; i++) {
+        const s = rand(3, 8);
+        particle(
+          "flake",
+          `left:${rand(0, 100)}%;width:${s}px;height:${s}px;opacity:${rand(0.5, 0.95)};` +
+            `animation-duration:${rand(7, 14)}s;animation-delay:${rand(-14, 0)}s;--drift:${rand(-8, 8)}vw`,
+        );
+      }
+      break;
+    case "storm":
+      addRain(scale);
+      particle("flash");
+      break;
+  }
+}
+
+function applyTheme(code, isDay) {
+  const { theme, effect } = getTheme(code, isDay);
+  const body = document.body;
+  [...body.classList]
+    .filter((c) => c.startsWith("theme-"))
+    .forEach((c) => body.classList.remove(c));
+  body.classList.add(`theme-${theme}`);
+  body.classList.toggle("is-night", !isDay);
+  setEffect(effect, isDay);
+}
+
+/* ---------- Searching ---------- */
+
+function normalize(text) {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s\-_'’.,]/g, "");
+}
+
+async function searchPlaces(name, count) {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=${count}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Could not search for the city.");
+  const data = await res.json();
+  return data.results || [];
+}
+
+async function getCoordinates(city) {
+  const wanted = normalize(city);
+  if (wanted.length < 2) throw new Error("Please type at least 2 letters.");
+
+  let results = await searchPlaces(city.trim(), 10);
+
+  if (results.length === 0 && wanted.length >= 3) {
+    const broad = await searchPlaces(wanted.slice(0, 4), 100);
+    results = broad.filter((p) => normalize(p.name) === wanted);
+  }
+
+  if (results.length === 0) {
+    throw new Error(`No city found for "${city}". Check the spelling.`);
+  }
+  return results.find((p) => normalize(p.name) === wanted) || results[0];
+}
+
+async function getWeather(lat, lon) {
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day` +
+    `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,` +
+    `precipitation_probability_max,wind_speed_10m_max,sunrise,sunset` +
+    `&timezone=auto`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Could not load the weather.");
+  return res.json();
+}
+
+/* ---------- Showing the data ---------- */
+
+function dayName(dateText, long) {
+  const date = new Date(dateText + "T00:00:00"); // keeps the date in local time
+  return date.toLocaleDateString("en-US", { weekday: long ? "long" : "short" });
+}
+
+function val(value, unit) {
+  return value === null || value === undefined ? "–" : `${value}${unit}`;
+}
+
+// Main card: the selected day
+function showSelected() {
+  const { place, data, selected } = state;
+  const d = data.daily;
+  const isToday = selected === 0;
+
+  const code = isToday ? data.current.weather_code : d.weather_code[selected];
+  const temp = isToday
+    ? data.current.temperature_2m
+    : d.temperature_2m_max[selected];
+  const isDay = isToday ? data.current.is_day === 1 : true;
+  const { icon } = getTheme(code, isDay);
+
+  const details = [];
+  if (isToday) {
+    details.push(["Humidity", val(data.current.relative_humidity_2m, "%")]);
+    details.push(["Wind now", val(data.current.wind_speed_10m, " km/h")]);
+  } else {
+    details.push(["Max wind", val(d.wind_speed_10m_max[selected], " km/h")]);
+  }
+  details.push([
+    "High / Low",
+    `${Math.round(d.temperature_2m_max[selected])}° / ${Math.round(d.temperature_2m_min[selected])}°`,
+  ]);
+  details.push([
+    "Chance of rain",
+    val(d.precipitation_probability_max[selected], "%"),
+  ]);
+  details.push(["Sunrise", d.sunrise[selected].slice(11, 16)]);
+  details.push(["Sunset", d.sunset[selected].slice(11, 16)]);
+
+  currentEl.innerHTML = `
+    <div class="fade">
+      <h2>${place.name}, ${place.country}</h2>
+      <p class="when">${isToday ? "Now" : dayName(d.time[selected], true)}</p>
+      <div class="icon-big">${iconSvg(icon)}</div>
+      <p class="temp">${Math.round(temp)}°C</p>
+      <p class="condition">${describe(code)}</p>
+      <div class="details">
+        ${details.map(([label, value]) => `<div class="detail"><span>${label}</span>${value}</div>`).join("")}
+      </div>
+    </div>
+  `;
+  currentEl.classList.remove("hidden");
+
+  applyTheme(code, isDay);
+}
+
+// Hourly strip for the selected day
+function showHourly() {
+  const { data, selected } = state;
+  const h = data.hourly;
+  const currentHour = Number(data.current.time.slice(11, 13));
+
+  // Today: next 24 hours from now. Other days: 00:00 to 23:00.
+  const start = selected === 0 ? currentHour : selected * 24;
+
+  let items = "";
+  for (let k = 0; k < 24; k++) {
+    const idx = start + k;
+    if (idx >= h.time.length) break;
+    const label = selected === 0 && k === 0 ? "Now" : h.time[idx].slice(11, 16);
+    const { icon } = getTheme(h.weather_code[idx], h.is_day[idx] === 1);
+    items += `
+      <div class="hour">
+        <span>${label}</span>
+        <div class="icon">${iconSvg(icon)}</div>
+        <strong>${Math.round(h.temperature_2m[idx])}°</strong>
+        <small>${val(h.precipitation_probability[idx], "%")}</small>
+      </div>`;
+  }
+
+  const title =
+    selected === 0
+      ? "Next 24 hours"
+      : `${dayName(data.daily.time[selected], true)} by hour`;
+  hourlyEl.innerHTML = `<h3>${title}</h3><div class="hourly">${items}</div>`;
+  hourlyEl.classList.remove("hidden");
+}
+
+// The 5 clickable day cards
+function showForecast() {
+  const d = state.data.daily;
+  forecastEl.innerHTML = "";
+
+  for (let i = 0; i < 5; i++) {
+    const { icon } = getTheme(d.weather_code[i], true);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "day" + (i === state.selected ? " active" : "");
+    btn.dataset.index = i;
+    btn.innerHTML = `
+      <strong>${i === 0 ? "Today" : dayName(d.time[i], false)}</strong>
+      <div class="icon">${iconSvg(icon)}</div>
+      <div>${describe(d.weather_code[i])}</div>
+      <div>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</div>
+    `;
+    forecastEl.appendChild(btn);
+  }
+}
+
+function render() {
+  showSelected();
+  showHourly();
+  showForecast();
+}
+
+// One listener for all 5 cards (event delegation)
+forecastEl.addEventListener("click", (e) => {
+  const btn = e.target.closest(".day");
+  if (!btn) return;
+  state.selected = Number(btn.dataset.index);
+  render();
+});
+
+/* ---------- Search flow ---------- */
+
+async function search(city) {
+  message.textContent = "Loading...";
+  try {
+    const place = await getCoordinates(city);
+    const data = await getWeather(place.latitude, place.longitude);
+    state.place = place;
+    state.data = data;
+    state.selected = 0;
+    render();
+    message.textContent = "";
+    localStorage.setItem("lastCity", city);
+  } catch (err) {
+    message.textContent = err.message;
+  }
+}
+
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const city = input.value.trim();
+  if (city) search(city);
+});
+
+const lastCity = localStorage.getItem("lastCity");
+if (lastCity) {
+  input.value = lastCity;
+  search(lastCity);
+}
