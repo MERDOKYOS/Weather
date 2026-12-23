@@ -10,16 +10,21 @@
   <div id="fx" aria-hidden="true"></div>
 
   <main class="app">
-    <h1>Weather</h1>
-    <form id="search-form">
-      <input id="city-input" type="text" placeholder="Search a city..." required />
-      <button type="submit">Search</button>
-    </form>
-    <p id="message"></p>
+    <header class="top">
+      <h1>Weather</h1>
+      <form id="search-form">
+        <input id="city-input" type="text" placeholder="Search a city..." required />
+        <button type="submit">Search</button>
+      </form>
+      <p id="message"></p>
+    </header>
 
-    <section id="current" class="glass main-card hidden"></section>
-    <section id="hourly" class="glass hourly-card hidden"></section>
-    <section id="forecast" class="forecast"></section>
+    <div class="layout">
+      <section id="empty" class="glass empty">Search for a city to see its weather.</section>
+      <section id="current" class="glass main-card hidden"></section>
+      <section id="hourly" class="glass hourly-card hidden"></section>
+      <section id="forecast" class="forecast hidden"></section>
+    </div>
   </main>
 
   <script src="app.js"></script>

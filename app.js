@@ -1,6 +1,7 @@
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const message = document.getElementById("message");
+const emptyEl = document.getElementById("empty");
 const currentEl = document.getElementById("current");
 const hourlyEl = document.getElementById("hourly");
 const forecastEl = document.getElementById("forecast");
@@ -87,7 +88,8 @@ function cloud(fill, transform) {
   return `<path d="${CLOUD_PATH}" fill="${fill}" transform="${transform || ""}"/>`;
 }
 
-function iconSvg(kind) {
+// The drawing itself (used inside the chart too)
+function iconInner(kind) {
   const id = `moon${iconCounter++}`; // each moon needs its own mask id
 
   const moon = `
@@ -99,45 +101,40 @@ function iconSvg(kind) {
     </defs>
     <circle cx="30" cy="32" r="17" fill="#F4F1C9" mask="url(#${id})"/>`;
 
-  let body = "";
   switch (kind) {
     case "sun":
-      body = `<g class="spin"><path d="M49 32h7M44 44l5 5M32 49v7M20 44l-5 5M15 32H8M20 20l-5-5M32 15V8M44 20l5-5" stroke="#FFC83D" stroke-width="3" stroke-linecap="round" fill="none"/></g>
+      return `<g class="spin"><path d="M49 32h7M44 44l5 5M32 49v7M20 44l-5 5M15 32H8M20 20l-5-5M32 15V8M44 20l5-5" stroke="#FFC83D" stroke-width="3" stroke-linecap="round" fill="none"/></g>
               <circle cx="32" cy="32" r="11" fill="#FFC83D"/>`;
-      break;
     case "moon":
-      body = moon;
-      break;
+      return moon;
     case "partly-day":
-      body = `<circle cx="24" cy="24" r="9" fill="#FFC83D"/>
+      return `<circle cx="24" cy="24" r="9" fill="#FFC83D"/>
               <path d="M24 11V7M11 24H7M15 15l-3-3M33 15l3-3M15 33l-3 3" stroke="#FFC83D" stroke-width="3" stroke-linecap="round" fill="none"/>
               ${cloud("#FFFFFF", "translate(6 8)")}`;
-      break;
     case "partly-night":
-      body = `<g transform="translate(-8 -8) scale(.85)">${moon}</g>
+      return `<g transform="translate(-8 -8) scale(.85)">${moon}</g>
               ${cloud("#E4EAF5", "translate(6 8)")}`;
-      break;
     case "cloud":
-      body = `${cloud("#B8C6D6", "translate(-8 -4)")}${cloud("#F2F6FA", "translate(2 4)")}`;
-      break;
+      return `${cloud("#B8C6D6", "translate(-8 -4)")}${cloud("#F2F6FA", "translate(2 4)")}`;
     case "rain":
-      body = `${cloud("#9FB4CA", "translate(0 -4)")}
+      return `${cloud("#9FB4CA", "translate(0 -4)")}
               <path d="M23 48l-3 8M33 48l-3 8M43 48l-3 8" stroke="#4DA3FF" stroke-width="3" stroke-linecap="round" fill="none"/>`;
-      break;
     case "snow":
-      body = `${cloud("#C9DBEE", "translate(0 -4)")}
+      return `${cloud("#C9DBEE", "translate(0 -4)")}
               <circle cx="23" cy="50" r="2.6" fill="#fff"/><circle cx="32" cy="56" r="2.6" fill="#fff"/><circle cx="41" cy="50" r="2.6" fill="#fff"/>`;
-      break;
     case "storm":
-      body = `${cloud("#6B7A8F", "translate(0 -4)")}
+      return `${cloud("#6B7A8F", "translate(0 -4)")}
               <polygon points="35,36 26,50 32,50 29,62 41,45 35,45 40,36" fill="#FFC83D"/>`;
-      break;
     case "fog":
-      body = `${cloud("#DDE4EB", "translate(0 -6)")}
+      return `${cloud("#DDE4EB", "translate(0 -6)")}
               <path d="M14 44h36M20 51h30M14 58h24" stroke="#A9B7C6" stroke-width="3" stroke-linecap="round" fill="none"/>`;
-      break;
+    default:
+      return "";
   }
-  return `<svg class="wx-icon" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
+}
+
+function iconSvg(kind) {
+  return `<svg class="wx-icon" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${iconInner(kind)}</svg>`;
 }
 
 /* ---------- Background animations ---------- */
@@ -311,33 +308,59 @@ function showSelected() {
   const isDay = isToday ? data.current.is_day === 1 : true;
   const { icon } = getTheme(code, isDay);
 
+  // [label, value, minor] - "minor" chips are hidden on very short screens
   const details = [];
   if (isToday) {
-    details.push(["Humidity", val(data.current.relative_humidity_2m, "%")]);
-    details.push(["Wind now", val(data.current.wind_speed_10m, " km/h")]);
+    details.push([
+      "Humidity",
+      val(data.current.relative_humidity_2m, "%"),
+      false,
+    ]);
+    details.push([
+      "Wind now",
+      val(data.current.wind_speed_10m, " km/h"),
+      false,
+    ]);
   } else {
-    details.push(["Max wind", val(d.wind_speed_10m_max[selected], " km/h")]);
+    details.push([
+      "Max wind",
+      val(d.wind_speed_10m_max[selected], " km/h"),
+      false,
+    ]);
   }
   details.push([
     "High / Low",
     `${Math.round(d.temperature_2m_max[selected])}° / ${Math.round(d.temperature_2m_min[selected])}°`,
+    false,
   ]);
   details.push([
     "Chance of rain",
     val(d.precipitation_probability_max[selected], "%"),
+    false,
   ]);
-  details.push(["Sunrise", d.sunrise[selected].slice(11, 16)]);
-  details.push(["Sunset", d.sunset[selected].slice(11, 16)]);
+  details.push(["Sunrise", d.sunrise[selected].slice(11, 16), true]);
+  details.push(["Sunset", d.sunset[selected].slice(11, 16), true]);
 
   currentEl.innerHTML = `
     <div class="fade">
-      <h2>${place.name}, ${place.country}</h2>
-      <p class="when">${isToday ? "Now" : dayName(d.time[selected], true)}</p>
-      <div class="icon-big">${iconSvg(icon)}</div>
-      <p class="temp">${Math.round(temp)}°C</p>
-      <p class="condition">${describe(code)}</p>
+      <div class="place">
+        <h2>${place.name}, ${place.country}</h2>
+        <p class="when">${isToday ? "Now" : dayName(d.time[selected], true)}</p>
+      </div>
+      <div class="hero">
+        <div class="icon-big">${iconSvg(icon)}</div>
+        <div class="hero-text">
+          <p class="temp">${Math.round(temp)}°C</p>
+          <p class="condition">${describe(code)}</p>
+        </div>
+      </div>
       <div class="details">
-        ${details.map(([label, value]) => `<div class="detail"><span>${label}</span>${value}</div>`).join("")}
+        ${details
+          .map(
+            ([label, value, minor]) =>
+              `<div class="detail${minor ? " minor" : ""}"><span>${label}</span>${value}</div>`,
+          )
+          .join("")}
       </div>
     </div>
   `;
@@ -346,8 +369,10 @@ function showSelected() {
   applyTheme(code, isDay);
 }
 
-// Hourly strip for the selected day
-function showHourly() {
+/* ---------- 24-hour chart ---------- */
+
+// The 24 hours to show for the selected day
+function hourlySlice() {
   const { data, selected } = state;
   const h = data.hourly;
   const currentHour = Number(data.current.time.slice(11, 13));
@@ -355,54 +380,164 @@ function showHourly() {
   // Today: next 24 hours from now. Other days: 00:00 to 23:00.
   const start = selected === 0 ? currentHour : selected * 24;
 
-  let items = "";
+  const list = [];
   for (let k = 0; k < 24; k++) {
-    const idx = start + k;
-    if (idx >= h.time.length) break;
-    const label = selected === 0 && k === 0 ? "Now" : h.time[idx].slice(11, 16);
-    const { icon } = getTheme(h.weather_code[idx], h.is_day[idx] === 1);
-    items += `
-      <div class="hour">
-        <span>${label}</span>
-        <div class="icon">${iconSvg(icon)}</div>
-        <strong>${Math.round(h.temperature_2m[idx])}°</strong>
-        <small>${val(h.precipitation_probability[idx], "%")}</small>
-      </div>`;
+    const i = start + k;
+    if (i >= h.time.length) break;
+    list.push({
+      label: selected === 0 && k === 0 ? "Now" : h.time[i].slice(11, 16),
+      temp: h.temperature_2m[i],
+      code: h.weather_code[i],
+      isDay: h.is_day[i] === 1,
+      rain: h.precipitation_probability[i] || 0,
+    });
   }
+  return list;
+}
 
+// Turns points into a smooth curve (Catmull-Rom converted to Bezier)
+function smoothPath(pts) {
+  let d = `M${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] || p2;
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C${c1x} ${c1y} ${c2x} ${c2y} ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function showHourly() {
+  const { data, selected } = state;
   const title =
     selected === 0
       ? "Next 24 hours"
       : `${dayName(data.daily.time[selected], true)} by hour`;
-  hourlyEl.innerHTML = `<h3>${title}</h3><div class="hourly">${items}</div>`;
+
   hourlyEl.classList.remove("hidden");
+  hourlyEl.innerHTML = `
+    <div class="hourly-head">
+      <h3>${title}</h3>
+      <small>line: temperature · bars: rain chance</small>
+    </div>
+    <div class="chart" id="chart"></div>
+  `;
+  drawChart();
 }
 
-// The 5 clickable day cards
+// Draws the chart to fit exactly the space it has
+function drawChart() {
+  const box = document.getElementById("chart");
+  if (!box || !state.data) return;
+
+  const W = Math.round(box.clientWidth);
+  const H = Math.round(Math.min(box.clientHeight, 320));
+  if (W < 120 || H < 90) return;
+
+  const list = hourlySlice();
+  const n = list.length;
+  const padX = 26;
+  const stepX = (W - padX * 2) / (n - 1);
+
+  const iconSize = Math.max(18, Math.min(32, H * 0.16));
+  const topY = 4 + iconSize + 26; // top of the curve
+  const barMax = Math.max(10, Math.min(24, H * 0.12)); // tallest rain bar
+  const barBase = H - 22; // bottom of the rain bars
+  const timeY = H - 6; // time labels
+  const botY = Math.max(topY + 12, barBase - barMax - 8); // bottom of the curve
+
+  const temps = list.map((p) => p.temp);
+  const min = Math.min(...temps);
+  const max = Math.max(...temps);
+  const yOf = (t) =>
+    max === min
+      ? (topY + botY) / 2
+      : botY - ((t - min) / (max - min)) * (botY - topY);
+
+  const pts = list.map((p, i) => ({ x: padX + i * stepX, y: yOf(p.temp) }));
+  const line = smoothPath(pts);
+  const areaBottom = botY + 10;
+  const area = `${line} L${pts[n - 1].x} ${areaBottom} L${pts[0].x} ${areaBottom} Z`;
+
+  const barW = Math.max(2, stepX * 0.45);
+  let bars = "";
+  let marks = "";
+  let hover = "";
+
+  list.forEach((p, i) => {
+    const x = pts[i].x;
+
+    // Rain chance bar
+    const h = (p.rain / 100) * barMax;
+    if (h > 0.5) {
+      bars += `<rect x="${x - barW / 2}" y="${barBase - h}" width="${barW}" height="${h}" rx="1.5" style="fill:var(--accent);opacity:.45"/>`;
+    }
+
+    // Tooltip area for every hour
+    hover += `<rect x="${x - stepX / 2}" y="0" width="${stepX}" height="${H}" fill="transparent"><title>${p.label} · ${Math.round(p.temp)}° · ${p.rain}% rain</title></rect>`;
+
+    // Icon, dot, temperature and time every 4 hours
+    if (i % 4 === 0) {
+      const { icon } = getTheme(p.code, p.isDay);
+      marks += `
+        <svg class="mini-icon" x="${x - iconSize / 2}" y="4" width="${iconSize}" height="${iconSize}" viewBox="0 0 64 64">${iconInner(icon)}</svg>
+        <circle cx="${x}" cy="${pts[i].y}" r="4.5" style="fill:var(--accent)" stroke="#fff" stroke-width="1.5"/>
+        <text x="${x}" y="${pts[i].y - 10}" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">${Math.round(p.temp)}°</text>
+        <text x="${x}" y="${timeY}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".75">${p.label}</text>`;
+    }
+  });
+
+  box.innerHTML = `
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+      <defs>
+        <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" style="stop-color:var(--accent);stop-opacity:.45"/>
+          <stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/>
+        </linearGradient>
+      </defs>
+      ${bars}
+      <path d="${area}" fill="url(#areaGrad)"/>
+      <path d="${line}" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      ${marks}
+      ${hover}
+    </svg>`;
+}
+
+/* ---------- 5-day cards ---------- */
+
 function showForecast() {
   const d = state.data.daily;
   forecastEl.innerHTML = "";
+  forecastEl.classList.remove("hidden");
 
   for (let i = 0; i < 5; i++) {
     const { icon } = getTheme(d.weather_code[i], true);
+    const name = i === 0 ? "Today" : dayName(d.time[i], false);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "day" + (i === state.selected ? " active" : "");
     btn.dataset.index = i;
+    btn.setAttribute("aria-label", `${name}: ${describe(d.weather_code[i])}`);
     btn.innerHTML = `
-      <strong>${i === 0 ? "Today" : dayName(d.time[i], false)}</strong>
+      <strong>${name}</strong>
       <div class="icon">${iconSvg(icon)}</div>
-      <div>${describe(d.weather_code[i])}</div>
-      <div>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</div>
+      <div class="range">${Math.round(d.temperature_2m_max[i])}°/${Math.round(d.temperature_2m_min[i])}°</div>
+      <div class="desc">${describe(d.weather_code[i])}</div>
     `;
     forecastEl.appendChild(btn);
   }
 }
 
 function render() {
+  emptyEl.classList.add("hidden");
   showSelected();
-  showHourly();
   showForecast();
+  showHourly(); // last, so the chart measures its final size
 }
 
 // One listener for all 5 cards (event delegation)
@@ -411,6 +546,15 @@ forecastEl.addEventListener("click", (e) => {
   if (!btn) return;
   state.selected = Number(btn.dataset.index);
   render();
+});
+
+// Redraw the chart when the window size changes
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.data) drawChart();
+  }, 150);
 });
 
 /* ---------- Search flow ---------- */
