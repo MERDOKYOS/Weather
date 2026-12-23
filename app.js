@@ -246,11 +246,20 @@ function normalize(text) {
     .replace(/[\s\-_'’.,]/g, "");
 }
 
+async function fetchJson(url, errorText) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error("Network problem. Check your internet connection.");
+  }
+  if (!res.ok) throw new Error(errorText);
+  return res.json();
+}
+
 async function searchPlaces(name, count) {
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=${count}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Could not search for the city.");
-  const data = await res.json();
+  const data = await fetchJson(url, "Could not search for the city.");
   return data.results || [];
 }
 
@@ -279,9 +288,27 @@ async function getWeather(lat, lon) {
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,` +
     `precipitation_probability_max,wind_speed_10m_max,sunrise,sunset` +
     `&timezone=auto`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Could not load the weather.");
-  return res.json();
+  return fetchJson(url, "Could not load the weather.");
+}
+
+// Turns coordinates into a city name (free, no key, only for the user's own location)
+async function getPlaceName(lat, lon) {
+  try {
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("lookup failed");
+    const info = await res.json();
+    const name = info.city || info.locality || info.principalSubdivision;
+    if (name) return { name, country: info.countryName || "" };
+  } catch {
+    // fall through to the default below
+  }
+  return { name: "Your location", country: "" };
+}
+
+// "Bahir Dar, Ethiopia", or just the name if there is no country
+function placeLabel(place) {
+  return place.country ? `${place.name}, ${place.country}` : place.name;
 }
 
 /* ---------- Showing the data ---------- */
@@ -344,7 +371,7 @@ function showSelected() {
   currentEl.innerHTML = `
     <div class="fade">
       <div class="place">
-        <h2>${place.name}, ${place.country}</h2>
+        <h2>${placeLabel(place)}</h2>
         <p class="when">${isToday ? "Now" : dayName(d.time[selected], true)}</p>
       </div>
       <div class="hero">
@@ -559,20 +586,63 @@ window.addEventListener("resize", () => {
 
 /* ---------- Search flow ---------- */
 
-async function search(city) {
-  message.textContent = "Loading...";
+/* ---------- Loading state ---------- */
+
+const layoutEl = document.querySelector(".layout");
+const locateBtn = document.getElementById("locate-btn");
+const EMPTY_TEXT = "Search for a city to see its weather.";
+
+function setLoading(on, text) {
+  layoutEl.classList.toggle("is-loading", on);
+
+  // Nothing on screen yet: show a spinner in the big empty card
+  if (!state.data) {
+    emptyEl.classList.remove("hidden");
+    emptyEl.innerHTML = on
+      ? `<div class="loader"><div class="spinner"></div><p>${text}</p></div>`
+      : EMPTY_TEXT;
+  }
+}
+
+/* ---------- Loading flow (used by search and by location) ---------- */
+
+let loadId = 0;
+
+// Runs a task that returns { place, data }, shows the loading state,
+// and applies the result only if no newer request was started meanwhile.
+async function runLoad(task, loadingText) {
+  const id = ++loadId;
+  message.textContent = state.data ? "Loading..." : "";
+  setLoading(true, loadingText);
+
   try {
-    const place = await getCoordinates(city);
-    const data = await getWeather(place.latitude, place.longitude);
-    state.place = place;
-    state.data = data;
+    const result = await task();
+    if (id !== loadId) return; // a newer request replaced this one
+
+    state.place = result.place;
+    state.data = result.data;
     state.selected = 0;
+    if (result.inputValue !== undefined) input.value = result.inputValue;
     render();
     message.textContent = "";
-    localStorage.setItem("lastCity", city);
   } catch (err) {
-    message.textContent = err.message;
+    if (id !== loadId) return;
+    console.error(err);
+    message.textContent = err.message || "Something went wrong.";
+  } finally {
+    if (id === loadId) setLoading(false);
   }
+}
+
+/* ---------- Search by city ---------- */
+
+function search(city) {
+  return runLoad(async () => {
+    const place = await getCoordinates(city);
+    const data = await getWeather(place.latitude, place.longitude);
+    localStorage.setItem("lastCity", city);
+    return { place, data };
+  }, "Loading weather...");
 }
 
 form.addEventListener("submit", (e) => {
@@ -581,8 +651,54 @@ form.addEventListener("submit", (e) => {
   if (city) search(city);
 });
 
-const lastCity = localStorage.getItem("lastCity");
-if (lastCity) {
-  input.value = lastCity;
-  search(lastCity);
+/* ---------- Use my location ---------- */
+
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("Your browser doesn't support location."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      resolve,
+      (err) => {
+        const messages = {
+          1: "Location permission was denied. Allow it in your browser settings, or search for a city.",
+          2: "Couldn't find your location. Try searching for a city.",
+          3: "Finding your location took too long. Try again.",
+        };
+        reject(new Error(messages[err.code] || "Couldn't get your location."));
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+    );
+  });
 }
+
+function useMyLocation() {
+  locateBtn.classList.add("busy");
+  runLoad(async () => {
+    const pos = await getPosition();
+    const { latitude, longitude } = pos.coords;
+    const [place, data] = await Promise.all([
+      getPlaceName(latitude, longitude),
+      getWeather(latitude, longitude),
+    ]);
+    return {
+      place: { ...place, latitude, longitude },
+      data,
+      inputValue: place.name === "Your location" ? "" : place.name,
+    };
+  }, "Finding your location...").finally(() =>
+    locateBtn.classList.remove("busy"),
+  );
+}
+
+locateBtn.addEventListener("click", useMyLocation);
+
+/* ---------- Start ---------- */
+
+// Returning visitors get their last city; new visitors get a default one
+const lastCity = localStorage.getItem("lastCity");
+const startCity = lastCity || "Addis Ababa";
+input.value = startCity;
+search(startCity);
